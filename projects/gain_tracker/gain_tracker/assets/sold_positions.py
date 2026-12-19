@@ -69,15 +69,36 @@ def missing_positions(
     """
     partition_date_str = context.partition_key
     today_loc = date.fromisoformat(partition_date_str)
-    
-    existing_parts = sorted(
-        etrade_positions["date"].unique(), reverse=True)
-    
-    positions_datei = etrade_positions.set_index(["date", "position_lot_id"])
-    
+
+    positions = etrade_positions.copy()
+    positions["date"] = pd.to_datetime(positions["date"]).dt.date
+    existing_parts = sorted(positions["date"].unique(), reverse=True)
+
+    if today_loc not in existing_parts:
+        context.log.warning(
+            f"No {partition_date_str} position snapshot was loaded; "
+            "cannot calculate missing positions."
+        )
+        return
+
+    previous_parts = [
+        position_date
+        for position_date in existing_parts
+        if position_date < today_loc
+    ]
+    if not previous_parts:
+        context.log.warning(
+            f"No position snapshot before {partition_date_str} was loaded; "
+            "cannot calculate missing positions."
+        )
+        return
+
+    previous_date = previous_parts[0]
+    positions_datei = positions.set_index(["date", "position_lot_id"])
+
     cols = ["quantity"]
-    current_positions = positions_datei.loc[existing_parts[0]][cols]
-    prev_positions = positions_datei.loc[existing_parts[1]][cols]
+    current_positions = positions_datei.loc[today_loc][cols]
+    prev_positions = positions_datei.loc[previous_date][cols]
     
     changes = pd.merge(
         prev_positions, current_positions, 
@@ -88,7 +109,7 @@ def missing_positions(
     missing_lot_ids = changes.loc[changes['quantity_sold'] > 0]
     
     if len(missing_lot_ids) > 0:
-        missing_prev_pos = positions_datei.loc[existing_parts[1]].loc[
+        missing_prev_pos = positions_datei.loc[previous_date].loc[
             missing_lot_ids.index]
     
         # replace prev amount with the quantity changed
@@ -97,7 +118,7 @@ def missing_positions(
 
         yield Output(
             missing_prev_pos, 
-            metadata={"prev_date": existing_parts[1].isoformat()})
+            metadata={"prev_date": previous_date.isoformat()})
 
 class ClosedPositionConfig(Config):
     sold_days_ago: int = 1

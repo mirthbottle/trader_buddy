@@ -46,6 +46,30 @@ def test_missing_positions(sample_etrade_positions):
     assert result.loc[2, "price_paid"] == 100
     assert 4 not in result.index
 
+
+@pytest.mark.parametrize(
+    "snapshot_dates",
+    [
+        [date.fromisoformat("2025-01-30")],
+        [
+            date.fromisoformat("2025-01-29"),
+            date.fromisoformat("2025-01-28"),
+        ],
+    ],
+)
+def test_missing_positions_skips_without_current_and_previous_snapshots(
+        snapshot_dates):
+    positions = pd.DataFrame({
+        "position_lot_id": range(len(snapshot_dates)),
+        "date": snapshot_dates,
+        "quantity": [10] * len(snapshot_dates),
+        "price_paid": [100] * len(snapshot_dates),
+    })
+    context = build_asset_context(partition_key="2025-01-30")
+
+    assert list(missing_positions(context, positions)) == []
+
+
 @pytest.fixture
 def sample_missing_positions():
     # all sold, all sold, partial sale
